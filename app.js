@@ -136,6 +136,13 @@
         s.players[pid] = { ...(s.players[pid] || {}), name: a.name || s.players[pid]?.name || "名無し", team: a.team, role: a.role, online: true };
         return { ok: true };
       }
+      case "rename": {
+        const name = String(a.name || "").trim().slice(0, 12);
+        if (!name) return err("名前を入れてください");
+        if (!s.players[pid]) return err("まだ部屋に入っていません");
+        s.players[pid].name = name;
+        return { ok: true };
+      }
       case "clue": {
         if (s.winner) return err("ゲームは終わっています");
         if (s.phase !== "clue") return err("いまはヒントを出す番ではありません");
@@ -406,6 +413,7 @@
     $("#localView").classList.toggle("hidden", mode !== "local");
     document.querySelectorAll(".join-btn").forEach((b) => b.classList.toggle("hidden", mode === "local"));
     $("#btnNew").classList.toggle("hidden", mode === "client");
+    $("#btnRename").classList.toggle("hidden", mode === "local");
     if (mode !== "local") {
       const url = location.origin + location.pathname + "?r=" + roomCode;
       $("#roomInfo").innerHTML = `部屋コード <code>${roomCode}</code> <button id="btnCopyUrl">招待URLをコピー</button>`;
@@ -459,7 +467,7 @@
       el.innerHTML = "";
       Object.entries(s.players).filter(([, p]) => p.team === t && p.role === r).forEach(([id, p]) => {
         const sp = document.createElement("span");
-        sp.textContent = p.name; if (id === myPid) sp.className = "me"; if (!p.online) sp.classList.add("off");
+        sp.textContent = p.name; if (id === myPid) { sp.className = "me"; sp.title = "押すと名前を変えられます"; sp.onclick = renameMe; } if (!p.online) sp.classList.add("off");
         el.appendChild(sp);
       });
       if (mode === "local") el.textContent = r === "spy" ? "（この端末）" : "（この端末）";
@@ -588,6 +596,19 @@
   };
 
   // ---------- その他のボタン ----------
+  /** 入ったあとに自分の名前を変える（ホストが反映して全員に配る） */
+  function renameMe() {
+    if (!state || mode === "local") return;
+    const cur = state.players[myPid]?.name || myName();
+    const v = prompt("新しい名前（12文字まで）", cur);
+    if (v == null) return;
+    const name = v.trim().slice(0, 12);
+    if (!name || name === cur) return;
+    $("#nameInput").value = name;
+    localStorage.setItem(LS.name, name);
+    report(act({ type: "rename", name }));
+  }
+  $("#btnRename").onclick = renameMe;
   $("#btnRules").onclick = () => $("#rulesModal").classList.remove("hidden");
   document.querySelectorAll("[data-close]").forEach((b) => b.onclick = () => b.closest(".modal").classList.add("hidden"));
   $("#btnNew").onclick = () => { if (confirm("新しいゲームを始めますか？")) act({ type: "newGame" }); };
@@ -618,6 +639,7 @@
         "kotobaSpy.startLocal() / startHost(name) / join(code, name) : 始める",
         "kotobaSpy.view() : 盤面・手番・ヒント・残り数（出題者の見え方なら色付き）",
         "kotobaSpy.setView('spy'|'op') : ローカルで見え方を切り替える",
+        "kotobaSpy.rename(name) : オンラインで自分の名前を変える",
         "kotobaSpy.setRole(team, role) : オンラインで 'red'|'blue' と 'spy'|'op' を選ぶ",
         "kotobaSpy.clue(word, number, {force}) : ヒントを出す。重なりがあると {needConfirm, warnings} が返る。force:true で出す",
         "kotobaSpy.checkClue(word) : 重なりだけ調べる",
@@ -642,6 +664,7 @@
       };
     },
     setView(v) { localView = v === "spy" ? "spy" : "op"; render(); return localView; },
+    rename(name) { name = String(name || "").trim().slice(0, 12); $("#nameInput").value = name; localStorage.setItem(LS.name, name); return act({ type: "rename", name }); },
     setRole(team, role) { return act({ type: "setRole", team, role, name: myName() }); },
     checkClue(word) { return state ? checkClue(word) : []; },
     clue(word, number, opt = {}) {

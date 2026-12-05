@@ -124,3 +124,6 @@ button.big { padding: 12px; font-size: 17px; font-weight: bold; }
 /* 招待URLから来たとき：入力欄とボタンを隠し、接続中の表示だけにする */
 #lobby.invite label, #lobby.invite .lobby-buttons { display: none; }
 .invite-back { display: block; margin-top: 10px; text-align: center; color: #b9b4d6; font-size: 14px; }
+
+/* 自分の名前は押すと変えられる */
+.team-panel span.me { cursor: pointer; text-decoration: underline dotted; }
