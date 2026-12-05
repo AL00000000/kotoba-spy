@@ -157,3 +157,23 @@ body.timeup .team-panel.active { animation: softglow 2.4s ease-in-out infinite; 
 
 /* カードのことばは横1行（長い語はJSで文字を縮める） */
 .card .word { display: inline-block; white-space: nowrap; }
+
+/* ヒントが出た瞬間、画面中央に一瞬大きく出す（クリックの邪魔はしない） */
+.clue-flash { position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 30; pointer-events: none;
+  opacity: 0; background: var(--paper); color: var(--ink); border-radius: 18px; padding: 18px 40px; text-align: center;
+  box-shadow: 0 12px 50px #000a; border: 6px solid #999; min-width: 300px; }
+.clue-flash.red { border-color: var(--red); }
+.clue-flash.blue { border-color: var(--blue); }
+.clue-flash.show { animation: clueflash 2.2s ease-out forwards; }
+.cf-label { font-size: 16px; font-weight: bold; color: #6a6258; }
+.clue-flash.red .cf-label { color: var(--red-dark); }
+.clue-flash.blue .cf-label { color: var(--blue-dark); }
+.cf-word { font-size: clamp(32px, 6vw, 64px); font-weight: bold; white-space: nowrap; }
+.cf-word span { font-size: .55em; color: #6a6258; margin-left: 14px; }
+@keyframes clueflash {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.8); }
+  12% { opacity: 1; transform: translate(-50%, -50%) scale(1.04); }
+  20% { transform: translate(-50%, -50%) scale(1); }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1); }
+}

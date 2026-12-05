@@ -493,6 +493,10 @@
     else st.textContent = `${TEAM_JA[s.turn]}チームの回答者が選んでいます（あと${s.guessesLeft >= 99 ? "何回でも" : s.guessesLeft + "回"}）`;
     st.style.color = s.winner ? "#ffd84a" : s.turn === "red" ? "#ffb3ab" : "#b7d3ff";
     renderTimer();
+    // ヒントが新しく出たら、音を鳴らして画面中央に一瞬大きく出す（最初の表示では鳴らさない）
+    const clueCount = s.log.filter((e) => e.t === "clue").length;
+    if (seenClues !== null && clueCount > seenClues && s.clue) announceClue(s.clue);
+    seenClues = clueCount;
     renderClueArea(s, m);
     renderLog(s);
     document.querySelectorAll(".view-btn").forEach((b) => b.classList.toggle("on", b.dataset.view === localView));
@@ -516,6 +520,40 @@
     if (!s || !s.timeLimit || s.winner || !s.phaseAt) return null;
     return s.timeLimit - (Date.now() - clockOffset - s.phaseAt) / 1000;
   }
+  let seenClues = null;
+  let audioCtx = null;
+  // ブラウザは操作のあとでないと音を出せないので、最初のクリックで音の準備をしておく
+  const unlockAudio = () => {
+    try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch {}
+  };
+  document.addEventListener("pointerdown", unlockAudio);
+  document.addEventListener("keydown", unlockAudio);
+  /** 「ピロン」と2音のやわらかいチャイム */
+  function chime() {
+    if (localStorage.getItem("kspy_mute") === "1") return;
+    try {
+      unlockAudio();
+      const ctx = audioCtx, t0 = ctx.currentTime;
+      [[880, 0], [1318.5, 0.13]].forEach(([f, dt]) => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = "sine"; o.frequency.value = f;
+        g.gain.setValueAtTime(0, t0 + dt);
+        g.gain.linearRampToValueAtTime(0.22, t0 + dt + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + dt + 0.6);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(t0 + dt); o.stop(t0 + dt + 0.65);
+      });
+    } catch {}
+  }
+  function announceClue(c) {
+    chime();
+    const el = $("#clueFlash");
+    el.className = "clue-flash " + c.team;
+    el.innerHTML = `<div class="cf-label">${TEAM_JA[c.team]}チームのヒント</div><div class="cf-word">${esc(c.word)}<span>× ${esc(c.number)}</span></div>`;
+    void el.offsetWidth;             // アニメーションをやり直すため
+    el.classList.add("show");
+  }
+
   function renderTimer() {
     const el = $("#timer"), left = timeLeft();
     const sel = $("#timerSel");
@@ -721,6 +759,7 @@
     guess(x) { return act(typeof x === "number" ? { type: "guess", index: x } : { type: "guess", word: String(x) }); },
     endTurn() { return act({ type: "endTurn" }); },
     setTimer(seconds) { return act({ type: "setTimer", seconds: Number(seconds) }); },
+    mute(on = true) { localStorage.setItem("kspy_mute", on ? "1" : "0"); return on; },
     timeLeft() { const t = timeLeft(); return t === null ? null : Math.max(0, Math.round(t)); },
     newGame(words) { return act({ type: "newGame", words: words ? splitWords(Array.isArray(words) ? words.join("\n") : words) : undefined }); },
     addDeck(name, words) { return addDeck(name, words); },
