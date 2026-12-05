@@ -14,6 +14,7 @@ import glob, json, os, sys
 
 here = os.path.dirname(os.path.abspath(__file__))
 quiz = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "..", "..", "easy-hayaoshi-quiz")
+REAL_PEOPLE = {"松本梨香", "大谷育江", "田尻智", "増田順一", "石原恒和", "杉森建", "湯山邦彦"}
 answers = {}  # 答え -> 出てきたファイル名の集合（出てきた順を保つ）
 for f in sorted(glob.glob(os.path.join(quiz, "data", "*.txt"))):
     name = os.path.basename(f)
@@ -25,6 +26,9 @@ for f in sorted(glob.glob(os.path.join(quiz, "data", "*.txt"))):
         if len(c) < 3 or c[0] == "削除":
             continue
         if name.startswith("08_pokemon") or c[0].startswith("ポケモン"):
+            # 実在の人物（声優・作り手）はお題にしない（2026-12-06 本人の指示）
+            if (c[0].endswith("/作り手") and ("誰" in c[1] or "人物" in c[1])) or "声優" in c[1] or c[2].strip() in REAL_PEOPLE:
+                continue
             a = c[2].strip()
             if a:
                 answers.setdefault(a, set()).add(name)
