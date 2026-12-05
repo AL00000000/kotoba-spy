@@ -27,6 +27,7 @@
   let roomCode = "";
   let pendingClue = null;   // 注意ダイアログ待ちのヒント
   let lastRevealed = -1;
+  const marks = new Set(); let marksKey = "";   // 自分の画面だけの印（手番が変わると消える）
   let clockOffset = 0;      // 参加者の時計 - ホストの時計（ミリ秒）
 
   // ---------- お題 ----------
@@ -75,7 +76,7 @@
     const kinds = shuffle([...Array(9).fill(first), ...Array(8).fill(second), ...Array(7).fill("neutral"), "assassin"]);
     return {
       words: pool.slice(0, 25), kinds, revealed: Array(25).fill(false),
-      first, turn: first, phase: "clue", clue: null, guessesLeft: 0,
+      first, turn: first, turnNo: 0, phase: "clue", clue: null, guessesLeft: 0,
       log: [], winner: null, players: players || {}, seq: 0,
       timeLimit: savedTimeLimit(), phaseAt: Date.now(),
     };
@@ -215,7 +216,7 @@
       default: return err("知らない操作です: " + a.type);
     }
   }
-  function switchTurn(s) { s.turn = other(s.turn); s.phase = "clue"; s.clue = null; s.guessesLeft = 0; s.phaseAt = Date.now(); }
+  function switchTurn(s) { s.turnNo = (s.turnNo || 0) + 1; s.turn = other(s.turn); s.phase = "clue"; s.clue = null; s.guessesLeft = 0; s.phaseAt = Date.now(); }
   function savedTimeLimit() { const v = Number(localStorage.getItem("kspy_timer")); return Number.isInteger(v) && v > 0 ? v : 0; }
   function finish(s, winner, reason) { s.winner = winner; s.phase = "over"; s.log.push({ t: "win", team: winner, reason }); }
 
@@ -289,15 +290,39 @@
     });
   }
 
-  function startHost() {
+  const RESUME = "kspy_resume", REJOIN = "kspy_rejoin";
+  /** 新しい版を全員に反映：ホストは部屋の中身を残して読み込み直し、参加者にも読み込み直してもらう */
+  async function newerVersion() {
+    try {
+      const cur = (document.querySelector('script[src*="app.js"]').src.match(/[?&]v=([^&]+)/) || [])[1];
+      const html = await (await fetch(location.pathname + "?nocache=" + Date.now(), { cache: "no-store" })).text();
+      const latest = (html.match(/app\.js\?v=([\w-]+)/) || [])[1];
+      return cur && latest && latest !== cur ? latest : null;
+    } catch { return null; }
+  }
+  function reloadAllForUpdate() {
+    const players = JSON.parse(JSON.stringify(state.players));
+    sessionStorage.setItem(RESUME, JSON.stringify({ code: roomCode, players, timeLimit: state.timeLimit || 0, at: Date.now() }));
+    conns.forEach((c) => c.open && c.send({ type: "reload" }));
+    toast("新しい版を読み込み直しています…");
+    setTimeout(() => { location.href = location.pathname + "?r=" + roomCode; }, 900);
+  }
+  function startHost(resume) {
     if (!window.Peer && !window.mqtt) return lobbyMsg("通信ライブラリが読み込めませんでした。「この端末だけで遊ぶ」は使えます。");
-    roomCode = genCode();
+    roomCode = resume ? resume.code : genCode();
     lobbyMsg("部屋を作っています…");
     const T = relayTopic(roomCode);
     const ready = () => {
       if (mode === "host") return;
       mode = "host";
-      state = makeGame({ [myPid]: { name: myName(), team: "red", role: "spy", online: true } });
+      if (resume) {
+        // 読み込み直す前の参加者（チーム・役割）を残して新しいゲームを始める
+        sessionStorage.removeItem(RESUME);
+        Object.values(resume.players).forEach((p) => { p.online = false; });
+        resume.players[myPid] = { ...(resume.players[myPid] || {}), name: myName(), online: true };
+        state = makeGame(resume.players);
+        state.timeLimit = resume.timeLimit || 0;
+      } else state = makeGame({ [myPid]: { name: myName(), team: "red", role: "spy", online: true } });
       enterGame();
     };
     // 中継から来た人は pid ごとに1つの「接続」として扱い、最後に声が届いた経路で返す
@@ -325,7 +350,10 @@
         c.on("close", () => dropConn(c));
       });
       peer.on("disconnected", () => { try { peer.reconnect(); } catch {} }); // 仲介サーバーから切れたらつなぎ直す（中継に要る）
-      peer.on("error", (e) => { if (mode !== "host") lobbyMsg("接続エラー: " + e.type); else console.warn("peer error", e.type); });
+      peer.on("error", (e) => {
+        // 読み込み直した直後は前の部屋のIDがまだ残っていることがある。少し待って取り直す
+        if (resume && e.type === "unavailable-id" && mode !== "host") { lobbyMsg("部屋を作り直しています…"); setTimeout(() => location.reload(), 2000); return; }
+        if (mode !== "host") lobbyMsg("接続エラー: " + e.type); else console.warn("peer error", e.type); });
     }
     // MQTT 中継
     relay = relayConnect({ topic: T + "/host", payload: JSON.stringify({ type: "bye" }), qos: 0, retain: false });
@@ -377,7 +405,12 @@
         // 中継では最初に返事が来た経路で送る
         if (via === "relay" && !hostConn) hostConn = path === "pjs" ? { send: (x) => pjsSend(peer, hostId, { ...x, pid: myPid }) } : { send: (x) => relay.publish(T + "/up", JSON.stringify({ ...x, pid: myPid })) };
         if (m.state.sentAt) clockOffset = Date.now() - m.state.sentAt;
+        sessionStorage.removeItem(REJOIN);
         const first = !state; state = m.state; if (first) enterGame(); else render();
+      } else if (m.type === "reload") {
+        sessionStorage.setItem(REJOIN, JSON.stringify({ code, n: 0 }));
+        toast("新しい版を読み込み直しています…");
+        setTimeout(() => { location.href = location.pathname + "?r=" + code; }, 300);
       } else if (m.type === "error") toast(m.error);
       else if (m.type === "bye") toast("ホストとの接続が切れました");
     };
@@ -400,6 +433,13 @@
       mode = "client";
       setTimeout(() => {
         if (state) return;
+        // 新しい版への読み込み直しの途中なら、ホストが戻るまで何度か入り直す
+        const rj = JSON.parse(sessionStorage.getItem(REJOIN) || "null");
+        if (rj && rj.code === code && rj.n < 6) {
+          sessionStorage.setItem(REJOIN, JSON.stringify({ code, n: rj.n + 1 }));
+          lobbyMsg("部屋を作った人の画面が戻るのを待っています…");
+          return setTimeout(() => location.reload(), 1500);
+        }
         if (!reached.mqtt && !reached.pjs) lobbyMsg("中継サーバーにもつながりませんでした。回線（会社・学校のWi‑Fiなど）が通信を止めている可能性があります。別の回線（スマホのモバイル回線など）で開き直してください。");
         else lobbyMsg("部屋が見つかりません。部屋を作った人に、ページを開いたままか確認してもらい、だめなら部屋を作った人がページを読み込み直して部屋を作り直し、新しい招待URLを送ってもらってください。");
       }, RELAY_WAIT_MS);
@@ -458,6 +498,8 @@
   function render() {
     if (!state) return;
     const s = state, spy = iAmSpy() || !!s.winner, m = me();
+    const mk = (s.turnNo || 0) + "|" + s.first + "|" + s.words.join("");
+    if (mk !== marksKey) { marks.clear(); marksKey = mk; }
     // カード
     const board = $("#board");
     if (board.children.length !== 25) {
@@ -468,6 +510,8 @@
         d.className = "card"; d.setAttribute("role", "gridcell");
         d.innerHTML = '<span class="word"></span><button class="pick" type="button">選ぶ</button>';
         d.querySelector(".pick").addEventListener("click", (e) => { e.stopPropagation(); onCardClick(i); });
+        // 「選ぶ」以外の場所を押すと印をつける／外す（自分の画面だけ・手番が変わると消える）
+        d.addEventListener("click", () => { if (!state || state.revealed[i]) return; marks.has(i) ? marks.delete(i) : marks.add(i); render(); });
         board.appendChild(d);
       }
     }
@@ -480,6 +524,7 @@
       d.dataset.index = i; d.dataset.word = s.words[i];
       d.dataset.state = rev ? "revealed:" + k : spy ? "hidden:" + k : "hidden";
       d.setAttribute("aria-label", `${i + 1}番 ${s.words[i]}` + (rev ? `（めくり済み・${KIND_JA[k]}）` : spy ? `（${KIND_JA[k]}）` : ""));
+      d.classList.toggle("marked", marks.has(i) && !rev);
       const pick = d.querySelector(".pick");
       pick.hidden = !(canGuess && !rev);
       pick.setAttribute("aria-label", `「${s.words[i]}」を選ぶ`);
@@ -744,14 +789,26 @@
   $("#btnRules").onclick = () => $("#rulesModal").classList.remove("hidden");
   document.querySelectorAll("[data-close]").forEach((b) => b.onclick = () => b.closest(".modal").classList.add("hidden"));
   $("#timerSel").onchange = (e) => report(act({ type: "setTimer", seconds: Number(e.target.value) }));
-  $("#btnNew").onclick = () => { if (confirm("新しいゲームを始めますか？")) act({ type: "newGame" }); };
+  $("#btnNew").onclick = async () => {
+    const latest = mode === "host" ? await newerVersion() : null;
+    if (latest) {
+      if (confirm("新しい版があります。全員の画面を読み込み直して（チームと役割はそのまま）新しいゲームを始めますか？")) reloadAllForUpdate();
+      return;
+    }
+    if (confirm("新しいゲームを始めますか？")) act({ type: "newGame" });
+  };
   document.querySelectorAll(".join-btn").forEach((b) => b.onclick = () => report(act({ type: "setRole", team: b.dataset.team, role: b.dataset.role, name: myName() })));
   document.querySelectorAll(".view-btn").forEach((b) => b.onclick = () => { localView = b.dataset.view; render(); });
-  $("#btnCreate").onclick = startHost;
+  $("#btnCreate").onclick = () => startHost();
   $("#btnJoin").onclick = () => startClient($("#joinCode").value);
   $("#btnLocal").onclick = startLocal;
   $("#nameInput").value = localStorage.getItem(LS.name) || "";
   const qr = new URLSearchParams(location.search).get("r");
+  const resumeData = JSON.parse(sessionStorage.getItem(RESUME) || "null");
+  if (resumeData && resumeData.code === qr && Date.now() - resumeData.at < 120000) {
+    $("#nameInput").value = myName();
+    startHost(resumeData);
+  } else
   if (qr) {
     // 招待URLから来た人：ロビーを通さず、そのまま部屋に入る（名前は前回のもの。初めてのときだけ聞く）
     $("#joinCode").value = qr;

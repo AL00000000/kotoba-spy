@@ -181,3 +181,9 @@ body.timeup .team-panel.active { animation: softglow 2.4s ease-in-out infinite; 
   75% { opacity: 1; }
   100% { opacity: 0; transform: translate(-50%, -50%) scale(1); }
 }
+
+/* 自分の画面だけの印（「選ぶ」以外の場所を押す） */
+.card { cursor: pointer; }
+.card.revealed { cursor: default; }
+.card.marked { outline: 4px dashed #ffd84a; outline-offset: -4px; }
+.card.marked::before { content: "★"; position: absolute; top: 4px; left: 7px; color: #e0a800; font-size: 16px; line-height: 1; text-shadow: 0 1px 0 #fff; }
