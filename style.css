@@ -120,3 +120,7 @@ button.big { padding: 12px; font-size: 17px; font-weight: bold; }
 .rules li { margin-bottom: 6px; }
 
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #222; color: #fff; padding: 10px 18px; border-radius: 8px; z-index: 20; }
+
+/* 招待URLから来たとき：入力欄とボタンを隠し、接続中の表示だけにする */
+#lobby.invite label, #lobby.invite .lobby-buttons { display: none; }
+.invite-back { display: block; margin-top: 10px; text-align: center; color: #b9b4d6; font-size: 14px; }

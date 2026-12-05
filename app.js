@@ -545,7 +545,18 @@
   $("#btnLocal").onclick = startLocal;
   $("#nameInput").value = localStorage.getItem(LS.name) || "";
   const qr = new URLSearchParams(location.search).get("r");
-  if (qr) { $("#joinCode").value = qr; lobbyMsg("名前を入れて「入る」を押してください"); }
+  if (qr) {
+    // 招待URLから来た人：ロビーを通さず、そのまま部屋に入る（名前は前回のもの。初めてのときだけ聞く）
+    $("#joinCode").value = qr;
+    let nm = (localStorage.getItem(LS.name) || "").trim();
+    if (!nm) nm = (prompt("名前を入れてください（12文字まで）", "") || "").trim() || "ゲスト" + Math.floor(Math.random() * 90 + 10);
+    $("#nameInput").value = nm.slice(0, 12);
+    $("#lobby").classList.add("invite");
+    const back = document.createElement("a");
+    back.href = location.pathname; back.className = "invite-back"; back.textContent = "最初の画面に戻る";
+    $("#lobbyMsg").after(back);
+    startClient(qr);
+  }
 
   // ---------- AI から操作するための口 ----------
   window.kotobaSpy = {
