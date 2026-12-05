@@ -127,3 +127,20 @@ button.big { padding: 12px; font-size: 17px; font-weight: bold; }
 
 /* 自分の名前は押すと変えられる */
 .team-panel span.me { cursor: pointer; text-decoration: underline dotted; }
+
+/* PC：ゲーム画面を1画面（スクロールなし）に収める。盤面は残りの高さに合わせて縮む */
+@media (min-width: 901px) {
+  #game { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+  .topbar { flex: none; padding: 6px 14px; }
+  .layout { flex: 1; min-height: 0; align-items: stretch; padding-bottom: 10px; }
+  .team-panel { min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+  .team-panel .log { flex: 1; min-height: 60px; max-height: none; }
+  .center { min-height: 0; gap: 8px; }
+  .status { flex: none; font-size: 17px; }
+  .board { flex: 1; min-height: 0; grid-template-rows: repeat(5, minmax(0, 1fr)); gap: 7px;
+    /* 横に広い画面ではカードが平たくなりすぎないよう幅を高さに合わせて絞る */
+    width: 100%; max-width: calc((100vh - 190px) * 1.7 + 30px); margin: 0 auto; }
+  .card { aspect-ratio: auto; height: 100%; font-size: clamp(12px, min(1.5vw, 3.2vh), 26px); }
+  .clue-area { flex: none; min-height: 50px; padding: 7px; }
+  .local-view { flex: none; }
+}
