@@ -49,7 +49,7 @@
   }
   function usedDeckNames() {
     try { const u = JSON.parse(localStorage.getItem(LS.use)); if (Array.isArray(u) && u.length) return u; } catch {}
-    return ["標準"];
+    return ["標準", "ゆるい生活"];
   }
   function wordPool() {
     const decks = allDecks(), set = new Set();
