@@ -217,15 +217,46 @@
     state = makeGame({});
     enterGame();
   }
-  // 直接つながらない回線（VPN・スマホ回線など）向けの中継。PeerJS 既定の TURN は応答しないため、
-  // 公開 MQTT ブローカー（WebSocket/443番台）経由でホストとやり取りする。
+  // 直接つながらない回線（VPN・スマホ回線など）向けの中継。PeerJS 既定の TURN は応答しないため、2つの中継を同時に使う。
+  //  1) 公開 MQTT ブローカー（wss・8084番。回線によってはこのポートが塞がれている）
+  //  2) PeerJS の仲介サーバー（0.peerjs.com・443番）。接続用の CANDIDATE メッセージにゲームのデータを載せて転送してもらう。
+  //     1通の上限は約17KBで超えると切断されるため、4000字ずつに分けて送る。
   const RELAY_URL = "wss://broker.emqx.io:8084/mqtt";
-  const P2P_WAIT_MS = 5000, RELAY_WAIT_MS = 9000;
-  const relayTopic = (code) => "kotobaspy-v1/" + code;
+  const RELAY_NS = "kotobaspy-v1/";
+  const P2P_WAIT_MS = 5000, RELAY_WAIT_MS = 12000;
+  const relayTopic = (code) => RELAY_NS + code;
   let relay = null;
   function relayConnect(will) {
     if (!window.mqtt) return null;
     return mqtt.connect(RELAY_URL, { connectTimeout: 8000, reconnectPeriod: 3000, clean: true, will });
+  }
+  // --- PeerJS 仲介サーバー経由 ---
+  const PJS_CHUNK = 4000, PJS_CID = "kspy-relay";
+  function pjsReady(p) { return !!(p && p.open && p.socket && p.socket._socket && p.socket._socket.readyState === 1); }
+  function pjsSend(p, dst, obj) {
+    if (!pjsReady(p)) return false;
+    const s = JSON.stringify(obj), n = Math.ceil(s.length / PJS_CHUNK) || 1, id = Math.random().toString(36).slice(2, 9);
+    for (let k = 0; k < n; k++) {
+      p.socket.send({ type: "CANDIDATE", dst, payload: { type: "data", candidate: { candidate: "" }, connectionId: PJS_CID, relay: { id, k, n, d: s.slice(k * PJS_CHUNK, (k + 1) * PJS_CHUNK) } } });
+    }
+    return true;
+  }
+  function pjsListen(p, onMsg) {
+    const parts = new Map();
+    p.socket.on("message", (m) => {
+      const r = m && m.type === "CANDIDATE" && m.payload && m.payload.connectionId === PJS_CID && m.payload.relay;
+      if (!r) return;
+      if (p._lostMessages) p._lostMessages.delete(PJS_CID); // PeerJS が「宛先不明の候補」として溜め込むのを捨てる
+      let s = r.d;
+      if (r.n > 1) {
+        const key = m.src + "/" + r.id, a = parts.get(key) || [];
+        a[r.k] = r.d; parts.set(key, a);
+        if (a.filter((x) => x != null).length < r.n) return;
+        parts.delete(key); s = a.join("");
+      }
+      let obj; try { obj = JSON.parse(s); } catch { return; }
+      onMsg(obj, m.src);
+    });
   }
 
   function startHost() {
@@ -239,18 +270,34 @@
       state = makeGame({ [myPid]: { name: myName(), team: "red", role: "spy", online: true } });
       enterGame();
     };
-    // 直接接続（P2P）
+    // 中継から来た人は pid ごとに1つの「接続」として扱い、最後に声が届いた経路で返す
+    const relayConn = (pid, send) => {
+      let c = conns.find((x) => x._relay && x._pid === pid);
+      if (!c) { c = { _relay: true, _pid: pid, open: true }; conns.push(c); }
+      c.send = send;
+      return c;
+    };
+    // 直接接続（P2P）と PeerJS 中継
     if (window.Peer) {
       peer = new Peer(PEER_PREFIX + roomCode, PEER_OPTS);
-      peer.on("open", ready);
+      peer.on("open", () => {
+        ready();
+        pjsListen(peer, (m, src) => {
+          if (!m || !m.pid) return;
+          const pid = String(m.pid);
+          if (m.type === "bye") { const c = conns.find((x) => x._relay && x._pid === pid); if (c) dropConn(c); return; }
+          onHostData(relayConn(pid, (x) => pjsSend(peer, src, x)), m);
+        });
+      });
       peer.on("connection", (c) => {
         conns.push(c);
         c.on("data", (m) => onHostData(c, m));
         c.on("close", () => dropConn(c));
       });
+      peer.on("disconnected", () => { try { peer.reconnect(); } catch {} }); // 仲介サーバーから切れたらつなぎ直す（中継に要る）
       peer.on("error", (e) => { if (mode !== "host") lobbyMsg("接続エラー: " + e.type); else console.warn("peer error", e.type); });
     }
-    // 中継
+    // MQTT 中継
     relay = relayConnect({ topic: T + "/host", payload: JSON.stringify({ type: "bye" }), qos: 0, retain: false });
     if (relay) {
       relay.on("connect", () => { relay.subscribe(T + "/up"); ready(); });
@@ -258,13 +305,8 @@
         let m; try { m = JSON.parse(buf.toString()); } catch { return; }
         if (!m || !m.pid) return;
         const pid = String(m.pid);
-        let c = conns.find((x) => x._relay && x._pid === pid);
-        if (m.type === "bye") { if (c) dropConn(c); return; }
-        if (!c) {
-          c = { _relay: true, _pid: pid, open: true, send: (x) => relay.publish(T + "/down/" + pid, JSON.stringify(x)) };
-          conns.push(c);
-        }
-        onHostData(c, m);
+        if (m.type === "bye") { const c = conns.find((x) => x._relay && x._pid === pid); if (c) dropConn(c); return; }
+        onHostData(relayConn(pid, (x) => relay.publish(T + "/down/" + pid, JSON.stringify(x))), m);
       });
     }
   }
@@ -296,49 +338,60 @@
     if (!code) return lobbyMsg("部屋コードを入れてください");
     roomCode = code;
     lobbyMsg("つないでいます…");
+    const hostId = PEER_PREFIX + code, T = relayTopic(code);
     let via = null; // "p2p" | "relay"
-    const onData = (m) => {
+    const reached = { mqtt: false, pjs: false };
+    const onData = (m, path) => {
       if (!m) return;
-      if (m.type === "state") { const first = !state; state = m.state; if (first) enterGame(); else render(); }
-      else if (m.type === "error") toast(m.error);
+      if (m.type === "state") {
+        // 中継では最初に返事が来た経路で送る
+        if (via === "relay" && !hostConn) hostConn = path === "pjs" ? { send: (x) => pjsSend(peer, hostId, { ...x, pid: myPid }) } : { send: (x) => relay.publish(T + "/up", JSON.stringify({ ...x, pid: myPid })) };
+        const first = !state; state = m.state; if (first) enterGame(); else render();
+      } else if (m.type === "error") toast(m.error);
+      else if (m.type === "bye") toast("ホストとの接続が切れました");
     };
-    const T = relayTopic(code);
     const useRelay = () => {
       if (via) return;
-      via = "relay";
-      if (peer) { try { peer.destroy(); } catch {} peer = null; }
+      via = "relay"; hostConn = null;
       lobbyMsg("中継サーバー経由でつないでいます…");
+      // PeerJS 中継（443番）
+      const sayHelloPjs = () => { if (pjsSend(peer, hostId, { type: "hello", pid: myPid, name: myName() })) reached.pjs = true; };
+      if (peer) { if (peer.open) sayHelloPjs(); else peer.on("open", sayHelloPjs); }
+      // MQTT 中継
       relay = relayConnect({ topic: T + "/up", payload: JSON.stringify({ type: "bye", pid: myPid }), qos: 0, retain: false });
-      if (!relay) return lobbyMsg("接続できませんでした。通信ライブラリが読み込めていません。");
-      hostConn = { send: (x) => relay.publish(T + "/up", JSON.stringify({ ...x, pid: myPid })) };
-      relay.on("connect", () => {
-        mode = "client";
-        relay.subscribe([T + "/down/" + myPid, T + "/host"], () => hostConn.send({ type: "hello", name: myName() }));
-      });
-      relay.on("message", (topic, buf) => {
-        let m; try { m = JSON.parse(buf.toString()); } catch { return; }
-        if (topic === T + "/host") { if (m.type === "bye") toast("ホストとの接続が切れました"); return; }
-        onData(m);
-      });
-      setTimeout(() => { if (!state) lobbyMsg("その部屋は見つかりません（部屋を作った人がページを閉じていないか確認してください）"); }, RELAY_WAIT_MS);
+      if (relay) {
+        relay.on("connect", () => {
+          reached.mqtt = true; mode = "client";
+          relay.subscribe([T + "/down/" + myPid, T + "/host"], () => relay.publish(T + "/up", JSON.stringify({ type: "hello", pid: myPid, name: myName() })));
+        });
+        relay.on("message", (topic, buf) => { let m; try { m = JSON.parse(buf.toString()); } catch { return; } onData(m, "mqtt"); });
+      }
+      mode = "client";
+      setTimeout(() => {
+        if (state) return;
+        if (!reached.mqtt && !reached.pjs) lobbyMsg("中継サーバーにもつながりませんでした。回線（会社・学校のWi‑Fiなど）が通信を止めている可能性があります。別の回線（スマホのモバイル回線など）で開き直してください。");
+        else lobbyMsg("部屋が見つかりません。部屋を作った人に、ページを開いたままか確認してもらい、だめなら部屋を作った人がページを読み込み直して部屋を作り直し、新しい招待URLを送ってもらってください。");
+      }, RELAY_WAIT_MS);
     };
     if (!window.Peer) return useRelay();
     peer = new Peer(PEER_OPTS);
     const timer = setTimeout(useRelay, P2P_WAIT_MS);
     peer.on("open", () => {
+      pjsListen(peer, (m) => onData(m, "pjs"));
       if (via) return;
-      const c = peer.connect(PEER_PREFIX + code, { reliable: true });
+      const c = peer.connect(hostId, { reliable: true });
       c.on("open", () => {
         if (via) return c.close();
         via = "p2p"; clearTimeout(timer);
         hostConn = c; mode = "client";
         c.send({ type: "hello", pid: myPid, name: myName() });
       });
-      c.on("data", onData);
+      c.on("data", (m) => onData(m, "p2p"));
       c.on("close", () => { if (via === "p2p") toast("ホストとの接続が切れました"); });
     });
+    peer.on("disconnected", () => { if (via === "relay") { try { peer.reconnect(); } catch {} } });
     // 部屋が見つからない・シグナリング失敗でも、ホストが中継だけで待っている場合があるので中継を試す
-    peer.on("error", () => { if (!via) { clearTimeout(timer); useRelay(); } });
+    peer.on("error", (e) => { if (!via && e.type !== "peer-unavailable") { clearTimeout(timer); useRelay(); } });
   }
 
   // ---------- 画面 ----------
