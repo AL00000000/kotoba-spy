@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ことばスパイ</title>
-<link rel="stylesheet" href="style.css?v=20261206j">
+<link rel="stylesheet" href="style.css?v=20261206k">
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 </head>
@@ -59,6 +59,8 @@
         <div class="members" id="redSpy"></div>
         <button class="join-btn" data-team="red" data-role="spy">出題者になる</button>
       </div>
+      <div class="log-title">記録</div>
+      <ol id="logRed" class="log"></ol>
     </aside>
 
     <main class="center">
@@ -86,7 +88,7 @@
         <button class="join-btn" data-team="blue" data-role="spy">出題者になる</button>
       </div>
       <div class="log-title">記録</div>
-      <ol id="log" class="log"></ol>
+      <ol id="logBlue" class="log"></ol>
     </aside>
   </div>
 </section>
@@ -149,8 +151,8 @@
 <div id="clueFlash" class="clue-flash" aria-live="polite"></div>
 <div id="toast" class="toast hidden"></div>
 
-<script src="words.js?v=20261206j"></script>
-<script src="words_pokemon.js?v=20261206j"></script>
-<script src="app.js?v=20261206j"></script>
+<script src="words.js?v=20261206k"></script>
+<script src="words_pokemon.js?v=20261206k"></script>
+<script src="app.js?v=20261206k"></script>
 </body>
 </html>

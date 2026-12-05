@@ -693,9 +693,17 @@
   function esc(t) { return String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
   function report(r) { if (r && !r.ok && r.error) toast(r.error); return r; }
 
+  /** 記録はチームごとに、そのチームの色の側に出す（確認の結果はヒントを出した側、勝敗は両方） */
   function renderLog(s) {
-    const ol = $("#log");
-    ol.innerHTML = s.log.map((e) => {
+    for (const [team, id] of [["blue", "#logBlue"], ["red", "#logRed"]]) {
+      const ol = $(id);
+      if (!ol) continue;
+      ol.innerHTML = s.log.filter((e) => e.t === "win" || (e.t === "judge" ? other(e.team) : e.team) === team).map(logItem).join("");
+      ol.scrollTop = ol.scrollHeight;
+    }
+  }
+  function logItem(e) {
+    {
       const tc = "t-" + e.team;
       if (e.t === "undo") return `<li class="${tc}">${TEAM_JA[e.team]}がヒント「${esc(e.word)}」× ${e.number} を取り消しました</li>`;
       if (e.t === "clue") return `<li class="${tc}">${TEAM_JA[e.team]}のヒント：<b>${esc(e.word)}</b> × ${e.number}${e.warned ? " ⚠" : ""}</li>`;
@@ -703,8 +711,7 @@
       if (e.t === "end") return `<li class="${tc}">${TEAM_JA[e.team]}が手番を終えた</li>`;
       if (e.t === "win") return `<li class="${tc}">🏆 ${TEAM_JA[e.team]}の勝ち（${esc(e.reason)}）</li>`;
       return "";
-    }).join("");
-    ol.scrollTop = ol.scrollHeight;
+    }
   }
 
   function onCardClick(i) {
