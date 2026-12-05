@@ -158,7 +158,7 @@
         const num = a.number === "∞" ? "∞" : n;
         s.clue = { word, number: num, team: s.turn, warned: warnings.length > 0 };
         s.guessesLeft = num === "∞" || num === 0 ? 99 : num + 1;
-        s.phase = "guess"; s.phaseAt = Date.now();
+        s.phase = "guess"; s.phaseAt = Date.now(); s.guessCount = 0; s.lastUndo = null;
         s.log.push({ t: "clue", team: s.turn, word, number: num, warned: warnings.length > 0 });
         return { ok: true, warnings };
       }
@@ -172,6 +172,7 @@
         s.revealed[i] = true;
         const k = s.kinds[i], team = s.turn;
         s.log.push({ t: "guess", team, word: s.words[i], kind: k });
+        s.guessCount = (s.guessCount || 0) + 1;
         s.lastIndex = i;
         if (k === "assassin") { finish(s, other(team), `${TEAM_JA[team]}チームが暗殺者を選んだ`); return { ok: true, kind: k }; }
         if (remaining(s, "red") === 0) { finish(s, "red", "赤チームが全部当てた"); return { ok: true, kind: k }; }
@@ -179,6 +180,17 @@
         if (k === team) { s.guessesLeft--; if (s.guessesLeft <= 0) switchTurn(s); }
         else switchTurn(s);
         return { ok: true, kind: k };
+      }
+      case "undoClue": {
+        // 数字の言い間違いなどで、出したヒントを取り消して出し直す（まだ誰もカードを選んでいないときだけ）
+        if (s.winner || s.phase !== "guess" || !s.clue) return err("取り消せるヒントはありません");
+        if (s.guessCount) return err("もうカードが選ばれたので、ヒントは取り消せません");
+        if (!canAct(s, pid, "clue")) return err(`取り消せるのは${TEAM_JA[s.turn]}チームの出題者です`);
+        const c = s.clue;
+        s.log.push({ t: "undo", team: s.turn, word: c.word, number: c.number });
+        s.lastUndo = { word: c.word, number: c.number };
+        s.clue = null; s.guessesLeft = 0; s.phase = "clue"; s.phaseAt = Date.now();
+        return { ok: true };
       }
       case "endTurn": {
         if (s.winner || s.phase !== "guess") return err("いまは手番を終えられません");
@@ -615,6 +627,7 @@
       area.innerHTML = `<input id="clueWord" placeholder="ヒント（1語）" maxlength="20" aria-label="ヒント">
         <select id="clueNum" aria-label="数字">${["0","1","2","3","4","5","6","7","8","9","∞"].map((n) => `<option ${n === "1" ? "selected" : ""}>${n}</option>`).join("")}</select>`;
       area.appendChild(btn("ヒントを出す", s.turn, submitClue));
+      if (s.lastUndo) { $("#clueWord").value = s.lastUndo.word; $("#clueNum").value = String(s.lastUndo.number); }
       $("#clueWord").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) submitClue(); });
       return;
     }
@@ -622,6 +635,8 @@
       area.innerHTML = `<span class="clue-show">${esc(s.clue.word)}<small>× ${s.clue.number}</small></span>`;
       const canEnd = mode === "local" ? localView === "op" : m.role === "op" && m.team === s.turn;
       if (canEnd) area.appendChild(btn("手番を終える", "gray", () => report(act({ type: "endTurn" }))));
+      const isGiver = mode === "local" ? localView === "spy" : m.role === "spy" && m.team === s.turn;
+      if (isGiver && !s.guessCount) area.appendChild(btn("ヒントを出し直す（数字の間違いなど）", "gray", () => { if (confirm("出したヒントを取り消して、出し直しますか？")) report(act({ type: "undoClue" })); }));
       return;
     }
     area.innerHTML = mode === "local" && s.phase === "clue"
@@ -635,6 +650,7 @@
     const ol = $("#log");
     ol.innerHTML = s.log.map((e) => {
       const tc = "t-" + e.team;
+      if (e.t === "undo") return `<li class="${tc}">${TEAM_JA[e.team]}がヒント「${esc(e.word)}」× ${e.number} を取り消しました</li>`;
       if (e.t === "clue") return `<li class="${tc}">${TEAM_JA[e.team]}のヒント：<b>${esc(e.word)}</b> × ${e.number}${e.warned ? " ⚠" : ""}</li>`;
       if (e.t === "guess") return `<li class="${tc}">${TEAM_JA[e.team]}が「${esc(e.word)}」→ ${KIND_JA[e.kind]}</li>`;
       if (e.t === "end") return `<li class="${tc}">${TEAM_JA[e.team]}が手番を終えた</li>`;
@@ -790,6 +806,7 @@
     },
     guess(x) { return act(typeof x === "number" ? { type: "guess", index: x } : { type: "guess", word: String(x) }); },
     endTurn() { return act({ type: "endTurn" }); },
+    undoClue() { return act({ type: "undoClue" }); },
     setTimer(seconds) { return act({ type: "setTimer", seconds: Number(seconds) }); },
     mute(on = true) { localStorage.setItem("kspy_mute", on ? "1" : "0"); return on; },
     timeLeft() { const t = timeLeft(); return t === null ? null : Math.max(0, Math.round(t)); },
