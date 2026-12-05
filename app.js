@@ -204,6 +204,15 @@
         if (who.length) s.marks[i] = who; else delete s.marks[i];
         return { ok: true };
       }
+      case "clearMarks": {
+        // 自分の印をまとめて外す
+        if (!s.marks || Array.isArray(s.marks)) s.marks = {};
+        for (const k of Object.keys(s.marks)) {
+          const who = s.marks[k].filter((p) => p !== pid);
+          if (who.length) s.marks[k] = who; else delete s.marks[k];
+        }
+        return { ok: true };
+      }
       case "endTurn": {
         if (s.winner || s.phase !== "guess") return err("いまは手番を終えられません");
         if (!canAct(s, pid, "guess")) return err("手番を終えられるのは手番チームの回答者です");
@@ -535,13 +544,16 @@
       d.setAttribute("aria-label", `${i + 1}番 ${s.words[i]}` + (rev ? `（めくり済み・${KIND_JA[k]}）` : spy ? `（${KIND_JA[k]}）` : ""));
       const who = rev || Array.isArray(s.marks) ? [] : (s.marks && s.marks[i]) || [];
       d.classList.toggle("marked", who.length > 0);
-      d.querySelector(".mark-names").innerHTML = mode === "local" ? "" : who.map((p) => { const pl = s.players[p]; return `<span class="mk-${pl ? pl.team : "x"}">${esc(pl ? pl.name : mode === "local" ? "印" : "?")}</span>`; }).join("");
+      d.querySelector(".mark-names").innerHTML = mode === "local" ? "" : who.map((p) => { const pl = s.players[p]; const nm = pl ? pl.name : "?"; return `<span class="mk-${pl ? pl.team : "x"}" title="${esc(nm)}"><i class="full">${esc(nm)}</i><i class="ini">${esc([...nm][0] || "?")}</i></span>`; }).join("");
       const pick = d.querySelector(".pick");
       pick.hidden = !(canGuess && !rev);
       pick.setAttribute("aria-label", `「${s.words[i]}」を選ぶ`);
     });
     lastRevealed = s.seq;
     fitWords();
+    const myMarks = s.marks && !Array.isArray(s.marks) ? Object.entries(s.marks).filter(([k, who]) => !s.revealed[k] && who.includes(myPid)).length : 0;
+    $("#btnClearMarks").classList.toggle("hidden", myMarks === 0);
+    $("#btnClearMarks").textContent = `自分の印を消す（${myMarks}）`;
     // チーム
     $("#countRed").textContent = remaining(s, "red");
     $("#countBlue").textContent = remaining(s, "blue");
@@ -809,6 +821,7 @@
   $("#btnRules").onclick = () => $("#rulesModal").classList.remove("hidden");
   document.querySelectorAll("[data-close]").forEach((b) => b.onclick = () => b.closest(".modal").classList.add("hidden"));
   $("#timerSel").onchange = (e) => report(act({ type: "setTimer", seconds: Number(e.target.value) }));
+  $("#btnClearMarks").onclick = () => report(act({ type: "clearMarks" }));
   $("#btnNew").onclick = async () => {
     const latest = mode === "host" ? await newerVersion() : null;
     if (latest) {
