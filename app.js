@@ -27,6 +27,7 @@
   let roomCode = "";
   let pendingClue = null;   // 注意ダイアログ待ちのヒント
   let lastRevealed = -1;
+  let clockOffset = 0;      // 参加者の時計 - ホストの時計（ミリ秒）
 
   // ---------- お題 ----------
   function splitWords(text) {
@@ -76,6 +77,7 @@
       words: pool.slice(0, 25), kinds, revealed: Array(25).fill(false),
       first, turn: first, phase: "clue", clue: null, guessesLeft: 0,
       log: [], winner: null, players: players || {}, seq: 0,
+      timeLimit: savedTimeLimit(), phaseAt: Date.now(),
     };
   }
   const other = (t) => (t === "red" ? "blue" : "red");
@@ -156,7 +158,7 @@
         const num = a.number === "∞" ? "∞" : n;
         s.clue = { word, number: num, team: s.turn, warned: warnings.length > 0 };
         s.guessesLeft = num === "∞" || num === 0 ? 99 : num + 1;
-        s.phase = "guess";
+        s.phase = "guess"; s.phaseAt = Date.now();
         s.log.push({ t: "clue", team: s.turn, word, number: num, warned: warnings.length > 0 });
         return { ok: true, warnings };
       }
@@ -185,15 +187,24 @@
         switchTurn(s);
         return { ok: true };
       }
+      case "setTimer": {
+        const sec = Number(a.seconds);
+        if (!(Number.isInteger(sec) && sec >= 0 && sec <= 3600)) return err("制限時間は0〜3600秒です");
+        s.timeLimit = sec; s.phaseAt = Date.now();
+        localStorage.setItem("kspy_timer", String(sec));
+        return { ok: true };
+      }
       case "newGame": {
         const g = makeGame(s.players, a.words);
+        g.timeLimit = s.timeLimit || 0;
         Object.assign(s, g);
         return { ok: true };
       }
       default: return err("知らない操作です: " + a.type);
     }
   }
-  function switchTurn(s) { s.turn = other(s.turn); s.phase = "clue"; s.clue = null; s.guessesLeft = 0; }
+  function switchTurn(s) { s.turn = other(s.turn); s.phase = "clue"; s.clue = null; s.guessesLeft = 0; s.phaseAt = Date.now(); }
+  function savedTimeLimit() { const v = Number(localStorage.getItem("kspy_timer")); return Number.isInteger(v) && v > 0 ? v : 0; }
   function finish(s, winner, reason) { s.winner = winner; s.phase = "over"; s.log.push({ t: "win", team: winner, reason }); }
 
   /** 操作を実行。ホスト/ローカルは即実行、クライアントはホストへ送る。 */
@@ -212,7 +223,7 @@
     if (r.ok) commit();
     return r;
   }
-  function commit() { state.seq++; broadcast(); render(); }
+  function commit() { state.seq++; state.sentAt = Date.now(); broadcast(); render(); }
   function broadcast() { if (mode === "host") conns.forEach((c) => c.open && c.send({ type: "state", state })); }
 
   // ---------- 通信 ----------
@@ -334,7 +345,7 @@
       }
       commit();
     } else if (m.type === "action") {
-      if (m.action && m.action.type === "newGame") return; // 新しいゲームはホストだけ
+      if (m.action && (m.action.type === "newGame" || m.action.type === "setTimer")) return; // 新しいゲームと制限時間はホストだけ
       const r = applyAction(state, m.action || {}, c._pid);
       if (r.ok) commit(); else c.send({ type: "error", error: r.error || "注意があります" });
     }
@@ -353,6 +364,7 @@
       if (m.type === "state") {
         // 中継では最初に返事が来た経路で送る
         if (via === "relay" && !hostConn) hostConn = path === "pjs" ? { send: (x) => pjsSend(peer, hostId, { ...x, pid: myPid }) } : { send: (x) => relay.publish(T + "/up", JSON.stringify({ ...x, pid: myPid })) };
+        if (m.state.sentAt) clockOffset = Date.now() - m.state.sentAt;
         const first = !state; state = m.state; if (first) enterGame(); else render();
       } else if (m.type === "error") toast(m.error);
       else if (m.type === "bye") toast("ホストとの接続が切れました");
@@ -413,6 +425,7 @@
     $("#localView").classList.toggle("hidden", mode !== "local");
     document.querySelectorAll(".join-btn").forEach((b) => b.classList.toggle("hidden", mode === "local"));
     $("#btnNew").classList.toggle("hidden", mode === "client");
+    $("#timerSel").classList.toggle("hidden", mode === "client");
     $("#btnRename").classList.toggle("hidden", mode === "local");
     if (mode !== "local") {
       const url = location.origin + location.pathname + "?r=" + roomCode;
@@ -457,6 +470,7 @@
       d.setAttribute("aria-label", `${i + 1}番 ${s.words[i]}` + (rev ? `（めくり済み・${KIND_JA[k]}）` : spy ? `（${KIND_JA[k]}）` : ""));
     });
     lastRevealed = s.seq;
+    fitWords();
     // チーム
     $("#countRed").textContent = remaining(s, "red");
     $("#countBlue").textContent = remaining(s, "blue");
@@ -478,10 +492,42 @@
     else if (s.phase === "clue") st.textContent = `${TEAM_JA[s.turn]}チームの出題者がヒントを考えています`;
     else st.textContent = `${TEAM_JA[s.turn]}チームの回答者が選んでいます（あと${s.guessesLeft >= 99 ? "何回でも" : s.guessesLeft + "回"}）`;
     st.style.color = s.winner ? "#ffd84a" : s.turn === "red" ? "#ffb3ab" : "#b7d3ff";
+    renderTimer();
     renderClueArea(s, m);
     renderLog(s);
     document.querySelectorAll(".view-btn").forEach((b) => b.classList.toggle("on", b.dataset.view === localView));
   }
+
+  /** カードのことばを折り返さず横1行に収める（はみ出す語だけ文字を小さくする） */
+  function fitWords() {
+    document.querySelectorAll("#board .card .word").forEach((w) => {
+      w.style.fontSize = "";
+      const avail = w.parentElement.clientWidth - 10;
+      if (w.scrollWidth > avail && avail > 0) {
+        const base = parseFloat(getComputedStyle(w).fontSize);
+        w.style.fontSize = Math.max(8, Math.floor(base * avail / w.scrollWidth)) + "px";
+      }
+    });
+  }
+  window.addEventListener("resize", fitWords);
+
+  /** 残り秒数（制限なし・終局なら null）。時間切れでも進行は止めない */
+  function timeLeft(s = state) {
+    if (!s || !s.timeLimit || s.winner || !s.phaseAt) return null;
+    return s.timeLimit - (Date.now() - clockOffset - s.phaseAt) / 1000;
+  }
+  function renderTimer() {
+    const el = $("#timer"), left = timeLeft();
+    const sel = $("#timerSel");
+    if (sel && state && document.activeElement !== sel) sel.value = String(state.timeLimit || 0);
+    if (left === null) { el.classList.add("hidden"); document.body.classList.remove("timeup"); return; }
+    el.classList.remove("hidden");
+    const up = left <= 0, sec = Math.max(0, Math.ceil(left));
+    el.textContent = up ? "時間です" : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+    el.classList.toggle("timeup", up);
+    document.body.classList.toggle("timeup", up);
+  }
+  setInterval(renderTimer, 250);
 
   function renderClueArea(s, m) {
     const area = $("#clueArea");
@@ -611,6 +657,7 @@
   $("#btnRename").onclick = renameMe;
   $("#btnRules").onclick = () => $("#rulesModal").classList.remove("hidden");
   document.querySelectorAll("[data-close]").forEach((b) => b.onclick = () => b.closest(".modal").classList.add("hidden"));
+  $("#timerSel").onchange = (e) => report(act({ type: "setTimer", seconds: Number(e.target.value) }));
   $("#btnNew").onclick = () => { if (confirm("新しいゲームを始めますか？")) act({ type: "newGame" }); };
   document.querySelectorAll(".join-btn").forEach((b) => b.onclick = () => report(act({ type: "setRole", team: b.dataset.team, role: b.dataset.role, name: myName() })));
   document.querySelectorAll(".view-btn").forEach((b) => b.onclick = () => { localView = b.dataset.view; render(); });
@@ -673,6 +720,8 @@
     },
     guess(x) { return act(typeof x === "number" ? { type: "guess", index: x } : { type: "guess", word: String(x) }); },
     endTurn() { return act({ type: "endTurn" }); },
+    setTimer(seconds) { return act({ type: "setTimer", seconds: Number(seconds) }); },
+    timeLeft() { const t = timeLeft(); return t === null ? null : Math.max(0, Math.round(t)); },
     newGame(words) { return act({ type: "newGame", words: words ? splitWords(Array.isArray(words) ? words.join("\n") : words) : undefined }); },
     addDeck(name, words) { return addDeck(name, words); },
     decks() { const d = allDecks(); return { using: usedDeckNames(), all: Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v.length])) }; },
