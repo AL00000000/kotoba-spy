@@ -8,6 +8,11 @@
   const $ = (s) => document.querySelector(s);
   const LS = { name: "kspy_name", pid: "kspy_pid", decks: "kspy_decks", use: "kspy_use" };
   const PEER_PREFIX = "kotobaspy-";
+  // 端末どうしの経路探し(STUN)を複数用意。VPNや携帯回線の一部ではそれでも直接つながらないことがある。
+  const PEER_OPTS = { config: { iceServers: [
+    { urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun1.l.google.com:19302" },
+    { urls: "stun:stun.cloudflare.com:3478" },
+  ] } };
   const TEAM_JA = { red: "赤", blue: "青" };
   const KIND_JA = { red: "赤", blue: "青", neutral: "どちらでもない", assassin: "暗殺者" };
 
@@ -216,7 +221,7 @@
     if (!window.Peer) return lobbyMsg("通信ライブラリが読み込めませんでした。「この端末だけで遊ぶ」は使えます。");
     roomCode = genCode();
     lobbyMsg("部屋を作っています…");
-    peer = new Peer(PEER_PREFIX + roomCode);
+    peer = new Peer(PEER_PREFIX + roomCode, PEER_OPTS);
     peer.on("open", () => {
       mode = "host";
       state = makeGame({ [myPid]: { name: myName(), team: "red", role: "spy", online: true } });
@@ -256,17 +261,22 @@
     if (!code) return lobbyMsg("部屋コードを入れてください");
     roomCode = code;
     lobbyMsg("つないでいます…");
-    peer = new Peer();
+    peer = new Peer(PEER_OPTS);
+    // 15秒つながらなければ「つないでいます…」のまま止めずに理由の候補を出す
+    const timer = setTimeout(() => {
+      lobbyMsg("つながりませんでした。部屋を作った人が画面を開いたままか確認し、VPNを使っていれば切って、もう一度「入る」を押してください。");
+      try { peer.destroy(); } catch {}
+    }, 15000);
     peer.on("open", () => {
       hostConn = peer.connect(PEER_PREFIX + code, { reliable: true });
-      hostConn.on("open", () => { mode = "client"; hostConn.send({ type: "hello", pid: myPid, name: myName() }); });
+      hostConn.on("open", () => { clearTimeout(timer); mode = "client"; hostConn.send({ type: "hello", pid: myPid, name: myName() }); });
       hostConn.on("data", (m) => {
         if (m.type === "state") { const first = !state; state = m.state; if (first) enterGame(); else render(); }
         else if (m.type === "error") toast(m.error);
       });
       hostConn.on("close", () => toast("ホストとの接続が切れました"));
     });
-    peer.on("error", (e) => lobbyMsg(e.type === "peer-unavailable" ? "その部屋は見つかりません" : "接続エラー: " + e.type));
+    peer.on("error", (e) => { clearTimeout(timer); lobbyMsg(e.type === "peer-unavailable" ? "その部屋は見つかりません（部屋を作った人が画面を閉じた可能性があります）" : "接続エラー: " + e.type); });
   }
 
   // ---------- 画面 ----------
