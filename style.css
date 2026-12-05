@@ -236,3 +236,10 @@ body.timeup .team-panel.active { animation: softglow 2.4s ease-in-out infinite; 
   .card .mark-names .ini { display: inline; }
 }
 .clear-marks { padding: 2px 10px; font-size: 12px; background: #fff2; color: #fff; border: 1px solid #ffffff44; font-weight: normal; }
+
+/* スマホ縦：上のボタンは折り返して並べ、1つのボタンの中で文字を折り返さない */
+@media (max-width: 600px) {
+  .topbar { flex-wrap: wrap; gap: 6px 10px; padding: 8px 10px; }
+  .top-actions { flex-wrap: wrap; gap: 4px; }
+  .top-actions button, #timerSel { white-space: nowrap; padding: 5px 9px; font-size: 12px; height: auto; }
+}

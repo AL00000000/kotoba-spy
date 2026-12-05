@@ -27,6 +27,9 @@
   let roomCode = "";
   let pendingClue = null;   // 注意ダイアログ待ちのヒント
   let lastRevealed = -1;
+  // この画面の版（index.html が付ける app.js?v=）。ホストの版と違うと新しい操作が通らないので、そろえる
+  const APP_VER = ((document.querySelector('script[src*="app.js"]') || {}).src || "").match(/[?&]v=([^&]+)/)?.[1] || "";
+  let verWarned = false;
   let clockOffset = 0;      // 参加者の時計 - ホストの時計（ミリ秒）
 
   // ---------- お題 ----------
@@ -256,7 +259,7 @@
     if (r.ok) commit();
     return r;
   }
-  function commit() { state.seq++; state.sentAt = Date.now(); broadcast(); render(); }
+  function commit() { state.seq++; state.sentAt = Date.now(); state.ver = APP_VER; broadcast(); render(); }
   function broadcast() { if (mode === "host") conns.forEach((c) => c.open && c.send({ type: "state", state })); }
 
   // ---------- 通信 ----------
@@ -425,6 +428,17 @@
         // 中継では最初に返事が来た経路で送る
         if (via === "relay" && !hostConn) hostConn = path === "pjs" ? { send: (x) => pjsSend(peer, hostId, { ...x, pid: myPid }) } : { send: (x) => relay.publish(T + "/up", JSON.stringify({ ...x, pid: myPid })) };
         if (m.state.sentAt) clockOffset = Date.now() - m.state.sentAt;
+        // ホストの方が新しい版なら、自分も読み込み直してそろえる（同じ部屋・同じチームのまま入り直す）。自分の方が新しいときは知らせるだけ
+        if (APP_VER && m.state.ver && m.state.ver !== APP_VER) {
+          const tries = Number(sessionStorage.getItem("verReload") || 0);
+          if (m.state.ver > APP_VER && tries < 2) {
+            sessionStorage.setItem("verReload", String(tries + 1));
+            sessionStorage.setItem(REJOIN, JSON.stringify({ code, n: 0 }));
+            location.href = location.pathname + "?r=" + code;
+            return;
+          }
+          if (m.state.ver < APP_VER && !verWarned) { verWarned = true; toast("部屋を作った人の画面が古い版です。部屋を作った人が「新しいゲーム」を押すと全員そろいます"); }
+        } else sessionStorage.removeItem("verReload");
         sessionStorage.removeItem(REJOIN);
         const first = !state; state = m.state; if (first) enterGame(); else render();
       } else if (m.type === "reload") {
@@ -821,6 +835,26 @@
   $("#btnRules").onclick = () => $("#rulesModal").classList.remove("hidden");
   document.querySelectorAll("[data-close]").forEach((b) => b.onclick = () => b.closest(".modal").classList.add("hidden"));
   $("#timerSel").onchange = (e) => report(act({ type: "setTimer", seconds: Number(e.target.value) }));
+  // スマホを横向きにする（全画面にしてから向きを固定する。iPhone などは固定できないので案内だけ出す）
+  const isTouch = matchMedia("(pointer: coarse)").matches;
+  const landscape = () => matchMedia("(orientation: landscape)").matches;
+  function updateRotateBtn() { const b = $("#btnRotate"); b.classList.toggle("hidden", !isTouch); b.textContent = landscape() ? "縦にする" : "横にする"; }
+  $("#btnRotate").onclick = async () => {
+    try {
+      if (landscape()) {
+        try { screen.orientation.unlock(); } catch {}
+        if (document.fullscreenElement) await document.exitFullscreen();
+        return;
+      }
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen({ navigationUI: "hide" });
+      await screen.orientation.lock("landscape");
+    } catch {
+      if (document.fullscreenElement) { try { await document.exitFullscreen(); } catch {} }
+      toast("この端末では自動で横にできません。画面の回転ロックを外して、スマホを横にしてください");
+    }
+  };
+  matchMedia("(orientation: landscape)").addEventListener("change", updateRotateBtn);
+  updateRotateBtn();
   $("#btnClearMarks").onclick = () => report(act({ type: "clearMarks" }));
   $("#btnNew").onclick = async () => {
     const latest = mode === "host" ? await newerVersion() : null;
