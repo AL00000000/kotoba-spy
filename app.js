@@ -452,10 +452,10 @@
       board.innerHTML = "";
       for (let i = 0; i < 25; i++) {
         const d = document.createElement("div");
-        d.className = "card"; d.setAttribute("role", "button"); d.tabIndex = 0;
-        d.innerHTML = '<span class="word"></span>';
-        d.addEventListener("click", () => onCardClick(i));
-        d.addEventListener("keydown", (e) => { if (e.key === "Enter") onCardClick(i); });
+        // 回答はカード右上のボタンだけ（カードの他の場所は押しても何も起きない）
+        d.className = "card"; d.setAttribute("role", "gridcell");
+        d.innerHTML = '<span class="word"></span><button class="pick" type="button">選ぶ</button>';
+        d.querySelector(".pick").addEventListener("click", (e) => { e.stopPropagation(); onCardClick(i); });
         board.appendChild(d);
       }
     }
@@ -468,6 +468,9 @@
       d.dataset.index = i; d.dataset.word = s.words[i];
       d.dataset.state = rev ? "revealed:" + k : spy ? "hidden:" + k : "hidden";
       d.setAttribute("aria-label", `${i + 1}番 ${s.words[i]}` + (rev ? `（めくり済み・${KIND_JA[k]}）` : spy ? `（${KIND_JA[k]}）` : ""));
+      const pick = d.querySelector(".pick");
+      pick.hidden = !(canGuess && !rev);
+      pick.setAttribute("aria-label", `「${s.words[i]}」を選ぶ`);
     });
     lastRevealed = s.seq;
     fitWords();
