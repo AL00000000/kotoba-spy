@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ことばスパイ</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+
+<!-- ロビー -->
+<section id="lobby" class="screen">
+  <div class="lobby-card">
+    <h1>ことばスパイ</h1>
+    <p class="sub">ヒント1語と数字で、味方のことばだけを当てるチーム戦</p>
+    <label>名前 <input id="nameInput" maxlength="12" placeholder="なまえ"></label>
+    <div class="lobby-buttons">
+      <button id="btnCreate" class="big red">部屋を作る</button>
+      <div class="join-row">
+        <input id="joinCode" maxlength="6" placeholder="部屋コード">
+        <button id="btnJoin" class="big blue">入る</button>
+      </div>
+      <button id="btnLocal" class="big gray">この端末だけで遊ぶ</button>
+    </div>
+    <p id="lobbyMsg" class="msg"></p>
+  </div>
+</section>
+
+<!-- ゲーム -->
+<section id="game" class="screen hidden">
+  <header class="topbar">
+    <div class="brand">ことばスパイ</div>
+    <div id="roomInfo" class="room-info"></div>
+    <div class="top-actions">
+      <button id="btnWords">お題</button>
+      <button id="btnRules">ルール</button>
+      <button id="btnNew">新しいゲーム</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="team-panel red" id="panelRed">
+      <div class="team-count" id="countRed">9</div>
+      <div class="team-name">赤チーム</div>
+      <div class="role-block">
+        <div class="role-title">回答者</div>
+        <div class="members" id="redOps"></div>
+        <button class="join-btn" data-team="red" data-role="op">回答者になる</button>
+      </div>
+      <div class="role-block">
+        <div class="role-title">出題者</div>
+        <div class="members" id="redSpy"></div>
+        <button class="join-btn" data-team="red" data-role="spy">出題者になる</button>
+      </div>
+    </aside>
+
+    <main class="center">
+      <div id="status" class="status"></div>
+      <div id="board" class="board" role="grid" aria-label="盤面"></div>
+      <div id="clueArea" class="clue-area"></div>
+      <div id="localView" class="local-view hidden">
+        見え方：
+        <button data-view="op" class="view-btn">回答者</button>
+        <button data-view="spy" class="view-btn">出題者（色が見える）</button>
+      </div>
+    </main>
+
+    <aside class="team-panel blue" id="panelBlue">
+      <div class="team-count" id="countBlue">8</div>
+      <div class="team-name">青チーム</div>
+      <div class="role-block">
+        <div class="role-title">回答者</div>
+        <div class="members" id="blueOps"></div>
+        <button class="join-btn" data-team="blue" data-role="op">回答者になる</button>
+      </div>
+      <div class="role-block">
+        <div class="role-title">出題者</div>
+        <div class="members" id="blueSpy"></div>
+        <button class="join-btn" data-team="blue" data-role="spy">出題者になる</button>
+      </div>
+      <div class="log-title">記録</div>
+      <ol id="log" class="log"></ol>
+    </aside>
+  </div>
+</section>
+
+<!-- 注意ダイアログ -->
+<div id="warnModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="warnTitle">
+  <div class="modal-box">
+    <h2 id="warnTitle">⚠ 注意</h2>
+    <p>このヒントは盤面のことばと重なっています。</p>
+    <ul id="warnList"></ul>
+    <p>このまま出しますか？</p>
+    <div class="modal-buttons">
+      <button id="warnNo" class="gray">いいえ（直す）</button>
+      <button id="warnYes" class="red">はい（出す）</button>
+    </div>
+  </div>
+</div>
+
+<!-- お題ダイアログ -->
+<div id="wordsModal" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="modal-box wide">
+    <h2>お題</h2>
+    <p class="hint">チェックしたお題の中から25語を選んで盤面を作ります（次の「新しいゲーム」から反映）。</p>
+    <div id="deckList" class="deck-list"></div>
+
+    <h3>お題を追加</h3>
+    <div class="ai-row">
+      <input id="aiTheme" placeholder="テーマ（例：ポケモン、駅名、昭和）">
+      <input id="aiCount" type="number" min="25" max="1000" value="200">
+      <button id="btnCopyPrompt">AIに頼む文をコピー</button>
+    </div>
+    <p class="hint">コピーした文を ChatGPT や Claude に貼り、返ってきた単語の一覧を下に貼り付けてください。改行・読点・カンマ・空白区切りに対応します。</p>
+    <input id="deckName" placeholder="お題の名前">
+    <textarea id="deckText" rows="8" placeholder="単語を1行に1つ（いくつでも）"></textarea>
+    <div class="modal-buttons">
+      <span id="deckMsg" class="msg"></span>
+      <button id="btnSaveDeck" class="blue">追加して保存</button>
+      <button id="wordsClose" class="gray">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<!-- ルール -->
+<div id="rulesModal" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="modal-box wide">
+    <h2>ルール</h2>
+    <ul class="rules">
+      <li>赤と青の2チーム。各チームに「出題者」1人と「回答者」がいます。</li>
+      <li>盤面の25語のうち、先手チームの語が9、後手が8、どちらでもない語が7、暗殺者が1つ。色は出題者にだけ見えます。</li>
+      <li>出題者は「ヒント1語」と「数字」を出します。数字は、そのヒントに関係する自分のチームの語の数です。</li>
+      <li>回答者はカードを選びます。自チームの色なら続けて選べます（最大で数字＋1回）。どちらでもない語・相手の語を選ぶと手番が終わります。</li>
+      <li>暗殺者を選んだチームは即負け。自分のチームの語を全部当てたら勝ちです。</li>
+      <li>ヒントが盤面の語と2文字以上（連続で）同じ、または同じ漢字を含むときは注意が出ます。「はい」で出すことはできます。</li>
+    </ul>
+    <div class="modal-buttons"><button class="gray" data-close>閉じる</button></div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="words.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
