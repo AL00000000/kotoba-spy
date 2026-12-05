@@ -38,9 +38,9 @@ button.big { padding: 12px; font-size: 17px; font-weight: bold; }
 .room-info code { background: #fff2; padding: 2px 6px; border-radius: 4px; font-size: 16px; }
 .top-actions { display: flex; gap: 6px; }
 
-.layout { display: grid; grid-template-columns: 220px 1fr 240px; gap: 14px; padding: 0 14px 14px; align-items: start; }
+.layout { display: grid; grid-template-columns: 220px minmax(0, 1fr) 240px; gap: 14px; padding: 0 14px 14px; align-items: start; }
 @media (max-width: 900px) {
-  .layout { grid-template-columns: 1fr 1fr; }
+  .layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .center { grid-column: 1 / -1; order: -1; }
 }
 
@@ -66,7 +66,7 @@ button.big { padding: 12px; font-size: 17px; font-weight: bold; }
 /* 盤面 */
 .center { display: flex; flex-direction: column; gap: 10px; }
 .status { text-align: center; color: #fff; font-size: 18px; font-weight: bold; min-height: 1.5em; }
-.board { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.board { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 .card {
   position: relative; aspect-ratio: 1.55; border-radius: 10px; background: var(--paper);
   display: flex; align-items: center; justify-content: center; text-align: center;

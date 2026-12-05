@@ -36,7 +36,7 @@
   function customDecks() { try { return JSON.parse(localStorage.getItem(LS.decks)) || {}; } catch { return {}; } }
   function allDecks() {
     const d = {};
-    for (const [k, v] of Object.entries(window.BUILTIN_DECKS)) d[k] = splitWords(v);
+    for (const [k, v] of Object.entries(window.BUILTIN_DECKS)) d[k] = Array.isArray(v) ? v : splitWords(v);  // 配列のデッキ（ポケモン）は区切らずそのまま
     for (const [k, v] of Object.entries(customDecks())) d[k] = v;
     return d;
   }

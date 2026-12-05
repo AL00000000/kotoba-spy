@@ -31,3 +31,7 @@ kotobaSpy.newGame();                 // または newGame(['語1', ... 25語以�
 ```
 
 カードには `data-word` / `data-index` / `data-state` と読み上げ用の `aria-label` が付いているので、画面を読むタイプの AI でも操作できる。
+
+## ポケモンのお題
+- 「お題」でオン・オフできるデッキ「ポケモン（名前）」「ポケモン（わざ）」「ポケモン（その他）」は、ポケモンクイズ（easy-hayaoshi-quiz）の答えから自動で作る。
+- クイズに問題が増えたら `python tools/sync_pokemon.py` → `words_pokemon.js` をコミット。向きはクイズ→ことばスパイの一方通行で、ことばスパイだけのお題はクイズに混ぜない。
