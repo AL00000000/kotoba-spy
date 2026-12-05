@@ -500,6 +500,13 @@
     const clueCount = s.log.filter((e) => e.t === "clue").length;
     if (seenClues !== null && clueCount > seenClues && s.clue) announceClue(s.clue);
     seenClues = clueCount;
+    // 回答でカードがめくられたら、当たり/はずれ/暗殺者の効果音（最初の表示では鳴らさない）
+    const guesses = s.log.filter((e) => e.t === "guess");
+    if (seenGuesses !== null && guesses.length > seenGuesses) {
+      const g = guesses[guesses.length - 1];
+      guessSound(g.kind === "assassin" ? "assassin" : g.kind === g.team ? "hit" : "miss");
+    }
+    seenGuesses = guesses.length;
     renderClueArea(s, m);
     renderLog(s);
     document.querySelectorAll(".view-btn").forEach((b) => b.classList.toggle("on", b.dataset.view === localView));
@@ -545,6 +552,28 @@
         g.gain.exponentialRampToValueAtTime(0.001, t0 + dt + 0.6);
         o.connect(g); g.connect(ctx.destination);
         o.start(t0 + dt); o.stop(t0 + dt + 0.65);
+      });
+    } catch {}
+  }
+  let seenGuesses = null;
+  /** 当たり＝明るい上がり3音、はずれ＝低い下がり2音、暗殺者＝低いブザー */
+  function guessSound(kind) {
+    if (localStorage.getItem("kspy_mute") === "1") return;
+    try {
+      unlockAudio();
+      const ctx = audioCtx, t0 = ctx.currentTime;
+      const notes = kind === "hit" ? [[784, 0, "triangle", 0.25], [988, 0.09, "triangle", 0.25], [1319, 0.18, "triangle", 0.4]]
+        : kind === "miss" ? [[392, 0, "square", 0.22], [262, 0.16, "square", 0.4]]
+        : [[110, 0, "sawtooth", 0.9], [116, 0, "sawtooth", 0.9]];
+      notes.forEach(([f, dt, type, len]) => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = type; o.frequency.value = f;
+        const vol = type === "triangle" ? 0.25 : 0.09;
+        g.gain.setValueAtTime(0, t0 + dt);
+        g.gain.linearRampToValueAtTime(vol, t0 + dt + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + dt + len);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(t0 + dt); o.stop(t0 + dt + len + 0.05);
       });
     } catch {}
   }
