@@ -187,3 +187,11 @@ body.timeup .team-panel.active { animation: softglow 2.4s ease-in-out infinite; 
 .card.revealed { cursor: default; }
 .card.marked { outline: 4px dashed #ffd84a; outline-offset: -4px; }
 .card.marked::before { content: "★"; position: absolute; top: 4px; left: 7px; color: #e0a800; font-size: 16px; line-height: 1; text-shadow: 0 1px 0 #fff; }
+
+/* 印をつけた人の名前（カードの下に小さく。名前の色はその人のチーム） */
+.card .mark-names { position: absolute; left: 5px; right: 5px; bottom: 3px; display: flex; flex-wrap: wrap; gap: 2px 4px; justify-content: flex-start;
+  font-size: 11px; line-height: 1.3; font-weight: bold; pointer-events: none; overflow: hidden; max-height: 2.7em; text-shadow: none; }
+.card .mark-names:empty { display: none; }
+.card .mark-names span { background: #fffd; border-radius: 4px; padding: 0 4px; color: #333; }
+.card .mark-names .mk-red { color: #fff; background: #c8402f; }
+.card .mark-names .mk-blue { color: #fff; background: #1f6fb0; }

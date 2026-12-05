@@ -27,7 +27,6 @@
   let roomCode = "";
   let pendingClue = null;   // 注意ダイアログ待ちのヒント
   let lastRevealed = -1;
-  const marks = new Set(); let marksKey = "";   // 自分の画面だけの印（手番が変わると消える）
   let clockOffset = 0;      // 参加者の時計 - ホストの時計（ミリ秒）
 
   // ---------- お題 ----------
@@ -76,7 +75,7 @@
     const kinds = shuffle([...Array(9).fill(first), ...Array(8).fill(second), ...Array(7).fill("neutral"), "assassin"]);
     return {
       words: pool.slice(0, 25), kinds, revealed: Array(25).fill(false),
-      first, turn: first, turnNo: 0, phase: "clue", clue: null, guessesLeft: 0,
+      first, turn: first, turnNo: 0, marks: {}, phase: "clue", clue: null, guessesLeft: 0,
       log: [], winner: null, players: players || {}, seq: 0,
       timeLimit: savedTimeLimit(), phaseAt: Date.now(),
     };
@@ -193,6 +192,18 @@
         s.clue = null; s.guessesLeft = 0; s.phase = "clue"; s.phaseAt = Date.now();
         return { ok: true };
       }
+      case "mark": {
+        // カードの印（全員に見える。手番が変わると消える）
+        const i = Number(a.index);
+        if (!(Number.isInteger(i) && i >= 0 && i < 25) || s.revealed[i]) return err("そのカードには印をつけられません");
+        if (mode !== "local" && !s.players[pid]) return err("まだ部屋に入っていません");
+        // 印は人ごと（誰がつけたか分かるように pid で持つ）。自分の印だけつけ外しできる
+        if (!s.marks || Array.isArray(s.marks)) s.marks = {};
+        const who = s.marks[i] || [], j = who.indexOf(pid);
+        if (j >= 0) who.splice(j, 1); else who.push(pid);
+        if (who.length) s.marks[i] = who; else delete s.marks[i];
+        return { ok: true };
+      }
       case "endTurn": {
         if (s.winner || s.phase !== "guess") return err("いまは手番を終えられません");
         if (!canAct(s, pid, "guess")) return err("手番を終えられるのは手番チームの回答者です");
@@ -216,7 +227,7 @@
       default: return err("知らない操作です: " + a.type);
     }
   }
-  function switchTurn(s) { s.turnNo = (s.turnNo || 0) + 1; s.turn = other(s.turn); s.phase = "clue"; s.clue = null; s.guessesLeft = 0; s.phaseAt = Date.now(); }
+  function switchTurn(s) { s.turnNo = (s.turnNo || 0) + 1; s.marks = {}; s.turn = other(s.turn); s.phase = "clue"; s.clue = null; s.guessesLeft = 0; s.phaseAt = Date.now(); }
   function savedTimeLimit() { const v = Number(localStorage.getItem("kspy_timer")); return Number.isInteger(v) && v > 0 ? v : 0; }
   function finish(s, winner, reason) { s.winner = winner; s.phase = "over"; s.log.push({ t: "win", team: winner, reason }); }
 
@@ -498,8 +509,6 @@
   function render() {
     if (!state) return;
     const s = state, spy = iAmSpy() || !!s.winner, m = me();
-    const mk = (s.turnNo || 0) + "|" + s.first + "|" + s.words.join("");
-    if (mk !== marksKey) { marks.clear(); marksKey = mk; }
     // カード
     const board = $("#board");
     if (board.children.length !== 25) {
@@ -508,10 +517,10 @@
         const d = document.createElement("div");
         // 回答はカード右上のボタンだけ（カードの他の場所は押しても何も起きない）
         d.className = "card"; d.setAttribute("role", "gridcell");
-        d.innerHTML = '<span class="word"></span><button class="pick" type="button">選ぶ</button>';
+        d.innerHTML = '<span class="word"></span><button class="pick" type="button">選ぶ</button><span class="mark-names"></span>';
         d.querySelector(".pick").addEventListener("click", (e) => { e.stopPropagation(); onCardClick(i); });
-        // 「選ぶ」以外の場所を押すと印をつける／外す（自分の画面だけ・手番が変わると消える）
-        d.addEventListener("click", () => { if (!state || state.revealed[i]) return; marks.has(i) ? marks.delete(i) : marks.add(i); render(); });
+        // 「選ぶ」以外の場所を押すと印をつける／外す（全員に見える・手番が変わると消える）
+        d.addEventListener("click", () => { if (!state || state.revealed[i]) return; report(act({ type: "mark", index: i })); });
         board.appendChild(d);
       }
     }
@@ -524,7 +533,9 @@
       d.dataset.index = i; d.dataset.word = s.words[i];
       d.dataset.state = rev ? "revealed:" + k : spy ? "hidden:" + k : "hidden";
       d.setAttribute("aria-label", `${i + 1}番 ${s.words[i]}` + (rev ? `（めくり済み・${KIND_JA[k]}）` : spy ? `（${KIND_JA[k]}）` : ""));
-      d.classList.toggle("marked", marks.has(i) && !rev);
+      const who = rev || Array.isArray(s.marks) ? [] : (s.marks && s.marks[i]) || [];
+      d.classList.toggle("marked", who.length > 0);
+      d.querySelector(".mark-names").innerHTML = mode === "local" ? "" : who.map((p) => { const pl = s.players[p]; return `<span class="mk-${pl ? pl.team : "x"}">${esc(pl ? pl.name : mode === "local" ? "印" : "?")}</span>`; }).join("");
       const pick = d.querySelector(".pick");
       pick.hidden = !(canGuess && !rev);
       pick.setAttribute("aria-label", `「${s.words[i]}」を選ぶ`);
