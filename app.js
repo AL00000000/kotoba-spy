@@ -582,10 +582,12 @@
   }
   window.addEventListener("resize", fitWords);
 
+  /** その手番の制限秒数：1ターン目は選んだ時間、2ターン目以降は1分短く（30秒より短くはしない） */
+  function turnLimit(s) { return (s.turnNo || 0) >= 1 ? Math.max(30, s.timeLimit - 60) : s.timeLimit; }
   /** 残り秒数（制限なし・終局なら null）。時間切れでも進行は止めない */
   function timeLeft(s = state) {
     if (!s || !s.timeLimit || s.winner || !s.phaseAt) return null;
-    return s.timeLimit - (Date.now() - clockOffset - s.phaseAt) / 1000;
+    return turnLimit(s) - (Date.now() - clockOffset - s.phaseAt) / 1000;
   }
   let seenClues = null;
   let audioCtx = null;

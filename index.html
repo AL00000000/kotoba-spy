@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ことばスパイ</title>
-<link rel="stylesheet" href="style.css?v=20261206h">
+<link rel="stylesheet" href="style.css?v=20261206i">
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 </head>
@@ -37,7 +37,7 @@
       <button id="btnRename" class="hidden">名前を変える</button>
       <button id="btnWords">お題</button>
       <button id="btnRules">ルール</button>
-      <select id="timerSel" title="ヒントを考える時間・選ぶ時間のそれぞれの制限" aria-label="制限時間">
+      <select id="timerSel" title="ヒントを考える時間・選ぶ時間のそれぞれの制限（2ターン目以降は1分短く）" aria-label="制限時間">
         <option value="0">制限時間なし</option><option value="30">30秒</option><option value="60">1分</option>
         <option value="90">1分30秒</option><option value="120">2分</option><option value="180">3分</option><option value="300">5分</option>
       </select>
@@ -140,7 +140,7 @@
       <li>回答者はカードを選びます。自チームの色なら続けて選べます（最大で数字＋1回）。どちらでもない語・相手の語を選ぶと手番が終わります。</li>
       <li>暗殺者を選んだチームは即負け。自分のチームの語を全部当てたら勝ちです。</li>
       <li>ヒントが盤面の語と2文字以上（連続で）同じ、または同じ漢字を含むときは注意が出ます。「はい」で出すことはできます。</li>
-      <li>制限時間（上の「制限時間なし」から選ぶ）はヒントを考える時間・選ぶ時間のそれぞれにかかります。時間切れになっても止まらず、残り時間と手番のチーム欄がゆっくり点滅するだけです。</li>
+      <li>制限時間（上の「制限時間なし」から選ぶ）はヒントを考える時間・選ぶ時間のそれぞれにかかります。2ターン目以降は選んだ時間より1分短くなります（30秒より短くはなりません）。時間切れになっても止まらず、残り時間と手番のチーム欄がゆっくり点滅するだけです。</li>
     </ul>
     <div class="modal-buttons"><button class="gray" data-close>閉じる</button></div>
   </div>
@@ -149,8 +149,8 @@
 <div id="clueFlash" class="clue-flash" aria-live="polite"></div>
 <div id="toast" class="toast hidden"></div>
 
-<script src="words.js?v=20261206h"></script>
-<script src="words_pokemon.js?v=20261206h"></script>
-<script src="app.js?v=20261206h"></script>
+<script src="words.js?v=20261206i"></script>
+<script src="words_pokemon.js?v=20261206i"></script>
+<script src="app.js?v=20261206i"></script>
 </body>
 </html>
